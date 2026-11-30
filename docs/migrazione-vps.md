@@ -15,8 +15,8 @@ push main → GitHub Actions (build arm64) → ghcr.io → Watchtower (~3 min) �
 
 **Stima**: 15–20 ore (~2 settimane a 10 h/settimana)
 
-> **▶ Dove siamo (29/11)**: Fasi 0–4 completate. DNS di `barber-style.com` su Cloudflare (sito e posta ancora su Ionos, funzionano come prima). Fase 5 a metà: Resend verificato e attivo **solo sul sito di test VPS** (mail-tester 10/10), ma su una Gmail "pulita" il reset password arriva ancora **in spam**.
-> **Prossimo passo**: capire lo spam su Gmail. Sospetto principale: il link a `abrdns.com` (in Spamhaus DBL) che c'è solo nel test → il test decisivo sarà con i link a `barber-style.com` (dopo la Fase 6, o prima con `APP_URL` temporaneo). Poi Email Routing (MX → Cloudflare) per la posta in arrivo.
+> **▶ Dove siamo (30/11)**: Fasi 0–4 completate, DNS di `barber-style.com` su Cloudflare. Resend attivo sulla VPS (spam su Gmail: rimandato, non bloccante). Produzione ancora su Ionos, intatta.
+> **Prossimo passo (30/11)**: 6A, 6B, 6C completate (prova generale con dati veri ok, certificato e proxy host di `barber-style.com` pronti sulla VPS). Manca solo **6D, lo switch**: seguire il runbook. Email Routing nella Fase 7, prima della disdetta.
 > **Da fare prima, quando capita**: nel pannello Ionos controllare il **preavviso di disdetta** e la data di rinnovo del contratto Spazio web; in Oracle impostare un **budget alert** (Billing → Budgets).
 
 ---
@@ -86,7 +86,7 @@ Branch: `feat/docker-deploy`
 
 Scartati: ClouDNS anche per `barber-style.com` (servirebbe Premium S, ~35 $/anno, per la 2ª zona); Google Cloud DNS / OCI DNS (solo DNS, niente registrar né inoltro posta; DNS e server sullo stesso fornitore = singolo punto di rottura); mail server sulla VPS (porta 25 bloccata da Oracle, reputazione IP cloud).
 
-**Ordine obbligato**: DNS → email → app → trasferimento dominio → disdetta. ⏰ Trasferimento **prima del 03/02/2027** (scadenza dominio). Controllare subito il **preavviso di disdetta** del contratto Ionos.
+**Ordine**: DNS → invio email (Resend) → app → posta in arrivo (Email Routing) + trasferimento dominio → disdetta. ⏰ Trasferimento **prima del 03/02/2027** (scadenza dominio). Controllare subito il **preavviso di disdetta** del contratto Ionos.
 
 ## Fase 4 — DNS su Cloudflare (dominio ancora registrato su Ionos)
 
@@ -123,18 +123,67 @@ Scartati: ClouDNS anche per `barber-style.com` (servirebbe Premium S, ~35 $/anno
 
 ## Fase 6 — Migrazione dell'app
 
-- [ ] Eliminare l'account di prova creato per errore in produzione il 27/11
-- [ ] `mysqldump` del DB da Ionos → import nel container MySQL della VPS
-- [ ] Copia di `storage/app/public` (foto) dal server Ionos al volume `barbershop_storage`
-- [ ] `APP_KEY` uguale a quella di Ionos
-- [ ] Verifica sul sottodominio con i dati veri: login, prenotazione, immagini
-- [ ] Proxy host NPM per `barber-style.com` + `www` → `barbershop:8080`, Let's Encrypt
-- [ ] `.env` VPS: `APP_URL=https://barber-style.com`, `SESSION_DOMAIN=barber-style.com`, redirect OAuth su `barber-style.com` → ricreare il container
-- [ ] Cloudflare: record A `@` (e `www`) → `84.8.253.164`; **eliminare i record AAAA** (puntano all'IPv6 di Ionos: chi naviga in IPv6 finirebbe ancora sul vecchio sito)
-- [ ] Verifica finale: sito, login Google/GitHub, email
-- [ ] Ultimo dump di sicurezza da Ionos (dati scritti durante lo switch)
+> Priorità (30/11): **non rompere niente**. Lo spam passa in secondo piano. Ionos resta intatto fino alla fine → rollback sempre possibile.
+> Email che l'app manda: solo reset password (richiesto dall'utente) e "New barber request" all'admin. `BarberApproved` è solo notifica in database → la prova generale con dati veri non scrive a nessun utente.
+
+**6A — Preparazione (nessun impatto sulla produzione)**
+- [x] Ionos: DB su `db5019545890.hosting-data.io:3306` (host esterno al webspace); `APP_KEY` Ionos = `.env.production` = VPS (hash `4086cdf4871d`) ✔ → sessioni valide dopo lo switch
+- [x] Ionos: foto `storage/app/public` = 26 MB
+- [x] Cloudflare: token API `npm-dns-barber-style` — solo **DNS Modifica** su `barber-style.com`, filtro IP `84.8.253.164`, nessuna scadenza → Bitwarden ✔ (se cambia l'IP della VPS, aggiornare il filtro o il rinnovo del certificato fallisce)
+
+**6B — Prova generale sul sottodominio di test (nessun impatto)**
+- [x] `mysqldump` da Ionos → import nel MySQL della VPS: 15 tabelle, **14 utenti, 6 saloni, 115 appuntamenti**, "Nothing to migrate" all'avvio ✔
+- [x] Foto Ionos (26 MB) → volume `barbershop_storage`, servite correttamente (`/storage/...webp` → 200) ✔
+
+<details><summary>Comandi usati (da riusare per il dump finale della 6D)</summary>
+
+```bash
+# Ionos (~/barbershop_app) — la password DB contiene " $ % & → farsela dare da Laravel
+MYSQL_PWD="$(php artisan tinker --execute='echo config("database.connections.mysql.password");')" \
+mysqldump -h db5019545890.hosting-data.io -u dbu3948794 \
+  --single-transaction --no-tablespaces --default-character-set=utf8mb4 \
+  dbs15269762 | gzip > ~/barbershop_dump.sql.gz
+
+# PC
+cd ~/barbershop-migrazione
+scp ionos:barbershop_dump.sql.gz .
+ssh ionos 'tar czf - -C ~/barbershop_app/storage/app public' > foto.tar.gz
+scp barbershop_dump.sql.gz foto.tar.gz ubuntu@84.8.253.164:
+
+# VPS — il dump è di mysqldump MariaDB: la 1ª riga "sandbox mode" va tolta per il client MySQL
+docker stop barbershop
+zcat ~/barbershop_dump.sql.gz | sed '1{/enable the sandbox mode/d}' \
+  | docker exec -i barbershop-mysql sh -c 'exec mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+docker run --rm -v barbershop_storage:/data -v ~/:/backup:ro alpine \
+  sh -c 'rm -rf /data/* && tar xzf /backup/foto.tar.gz -C /data --strip-components=1 && chown -R 33:33 /data'
+docker start barbershop
+```
+</details>
+
+- [x] Verifica sul sottodominio con dati veri: saloni e foto ok; login con account reale (creato con Google) tramite reset password → email via Resend ricevuta, accesso ok ✔ (la password impostata vale solo sul DB di test, sovrascritto dal dump finale)
+- [ ] Pulizia: cancellare dump e foto da PC (`~/barbershop-migrazione`), VPS (`~`) e Ionos (`~`) — contengono dati personali
+
+**6C — Certificato prima dello switch (nessun impatto)**
+- [x] NPM: certificato Let's Encrypt **via DNS** (Cloudflare, ECDSA 256) per `barber-style.com` + `www.barber-style.com` ✔ — ottenuto con il DNS ancora su Ionos
+- [x] NPM: proxy host `barber-style.com` + `www` → `http://barbershop:8080` con quel certificato ✔. Test `curl --resolve ...:84.8.253.164`: `/up` 200, HTTP→301 HTTPS, certificato con SAN `barber-style.com` + `www` (scade 28/02/2027) su entrambi; sito pubblico ancora su Ionos ✔
+
+**6D — Switch (runbook, ~30 minuti, scegliere un orario con poco traffico)**
+- [ ] 1. Ionos: `php artisan down` → da qui nessuno scrive più nel DB di Ionos
+- [ ] 2. Dump finale + foto (comandi del blocco 6B) → PC → VPS
+- [ ] 3. VPS: `docker stop barbershop`, import DB, foto nel volume
+- [ ] 4. `.env` VPS: `APP_URL=https://barber-style.com`, `SESSION_DOMAIN=barber-style.com`; verificare `GOOGLE_REDIRECT_URI` e `GITHUB_REDIRECT_URI` su `https://barber-style.com/auth/.../callback` → `up -d --force-recreate app`
+- [ ] 5. Prova **dal solo PC** prima di cambiare il DNS: in `/etc/hosts` `84.8.253.164 barber-style.com www.barber-style.com` → browser: sito, login email, **Google**, **GitHub**, prenotazione, immagini → poi togliere la riga da `/etc/hosts`
+- [ ] 6. Cloudflare: A `@` e `www` → `84.8.253.164`; **eliminare i due AAAA**
+- [ ] 7. Verifica pubblica (`dig`, `curl`, browser in incognito); Ionos resta in manutenzione
+- [ ] 8. Eliminare l'account di prova creato per errore il 27/11 (sulla VPS)
+- [ ] 9. Pulizia: cancellare dump/foto da PC, VPS, Ionos
+- Nota: dopo il punto 4 il sottodominio di test smette di funzionare per il login (cookie su `barber-style.com`) → si può togliere il suo proxy host
+
+**Rollback** (se qualcosa va storto durante o dopo lo switch): Cloudflare A `@`/`www` → `217.160.0.99` (+ AAAA Ionos), su Ionos `php artisan up`. TTL 5 minuti → effetto quasi immediato.
 
 ## Fase 7 — Trasferimento del dominio e disdetta Ionos
+
+- [ ] **Prima della disdetta**: Cloudflare Email Routing per `barbershop@` (vedi Fase 5) e salvataggio delle email nella casella Ionos
 
 - [ ] Ionos: sbloccare il dominio (togliere `clientTransferProhibited`) e richiedere il codice di autorizzazione (EPP)
 - [ ] Cloudflare Registrar: avviare il trasferimento (aggiunge 1 anno di registrazione)
