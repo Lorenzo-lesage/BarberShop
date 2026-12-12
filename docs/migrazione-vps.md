@@ -15,9 +15,8 @@ push main → GitHub Actions (build arm64) → ghcr.io → Watchtower (~3 min) �
 
 **Stima**: 15–20 ore (~2 settimane a 10 h/settimana)
 
-> **▶ Dove siamo (12/12)**: ✅ **Switch fatto il 12/12** — `barber-style.com` gira sulla VPS (Docker + CI/CD), DNS su Cloudflare, email via Resend. Ionos resta in manutenzione (`php artisan down`) come via di ritorno.
-> **Prossimo passo**: dominio trasferito su Cloudflare il 12/12 ✔. Restano: snapshot Oracle settimanale, eliminare l'account creato per errore il 27/11, cancellare app e DB da Ionos, **disdetta Ionos** (controllare prima preavviso e data di rinnovo).
-> **Da fare prima, quando capita**: nel pannello Ionos controllare il **preavviso di disdetta** e la data di rinnovo del contratto Spazio web; in Oracle impostare un **budget alert** (Billing → Budgets).
+> **▶ Dove siamo (12/12)**: ✅ **Migrazione completata il 12/12** — `barber-style.com` gira sulla VPS (Docker + CI/CD), dominio e DNS su Cloudflare, email in uscita via Resend e in arrivo via Cloudflare Email Routing. **Ionos dismesso**: app e DB cancellati, contratto disdetto.
+> **Prossimo passo**: lunedì 14/12 verificare in Oracle che esista il primo backup settimanale del boot volume (dimensione e costo). Poi solo i punti opzionali della Fase 8.
 
 ---
 
@@ -90,7 +89,7 @@ Scartati: ClouDNS anche per `barber-style.com` (servirebbe Premium S, ~35 $/anno
 
 ## Fase 4 — DNS su Cloudflare (dominio ancora registrato su Ionos)
 
-- [ ] Account Cloudflare, aggiunta del sito `barber-style.com` (piano Free)
+- [x] Account Cloudflare, aggiunta del sito `barber-style.com` (piano Free)
 - [x] Dominio collegato a Cloudflare (Connect), scansione: 2 A, 2 AAAA, 3 CNAME, 2 MX, 1 TXT
 - [x] Tutti i record in **DNS only** (la scansione li mette "Con proxy")
 - [x] Confronto con il pannello DNS di Ionos (14 record): mancano su Cloudflare i 3 DKIM e `_dep_ws_mutex`
@@ -101,23 +100,23 @@ Scartati: ClouDNS anche per `barber-style.com` (servirebbe Premium S, ~35 $/anno
 - [x] Verifica "a secco" interrogando direttamente i NS Cloudflare: tutti i 13 record identici a Ionos ✔
 - [x] Ionos: nameserver personalizzati → `major.ns.cloudflare.com` + `megan.ns.cloudflare.com` (29/11, 13:02). Registro `.com` aggiornato in pochi minuti, 1.1.1.1 e 8.8.8.8 già su Cloudflare. Nota Ionos: dopo la propagazione la sua zona DNS viene disattivata (ok, Cloudflare ha gli stessi record)
 - [x] Sito ok (HTTPS 200 subito dopo il cambio), posta in arrivo ok, email dell'app consegnata con SPF/DKIM/DMARC tutti **PASS**
-- [ ] Cloudflare segnala il dominio "Active" (email di conferma)
+- [x] Cloudflare segnala il dominio "Active" (email di conferma)
 - ⚠️ L'email dell'app (reset password) finisce **in spam** nonostante i PASS → problema di reputazione/contenuto, non di DNS. Non segnarla "Non spam" (falserebbe i test successivi); diagnosi con mail-tester.com, soluzione attesa con Resend (Fase 5)
 
 ## Fase 5 — Email
 
-- [ ] Prima di toccare gli MX: esportare/salvare le email già presenti nella casella Ionos, se servono
-- [ ] Cloudflare Email Routing: `barbershop@barber-style.com` → Gmail (sostituisce MX/SPF Ionos con quelli di routing; poi eliminare `autodiscover`, `_domainconnect` e il `_dmarc` di Ionos)
+- [x] Prima di toccare gli MX: esportare/salvare le email già presenti nella casella Ionos, se servono ✔ (casella vuota)
+- [x] Cloudflare Email Routing: `barbershop@barber-style.com` → Gmail (sostituisce MX/SPF Ionos con quelli di routing; poi eliminare `autodiscover`, `_domainconnect` e il `_dmarc` di Ionos) ✔ (12/12, vedi Fase 7)
 - [x] Resend: account, dominio `barber-style.com` (radice, mittente resta `barbershop@`), regione **eu-west-1**
 - [x] Record su Cloudflare (Solo DNS), verificati sui NS: TXT `resend._domainkey` (chiave completa, 218 car.), CNAME `rsend` → `rsend-euw1.forge.rmta.net`, CNAME `send` → `send.forge.rmta.net`. Non toccano MX/SPF di Ionos sulla radice
 - [x] Resend: dominio "Verified" (la verifica parte solo cliccando "Verify DNS Records"; finché non è verificato la chiave API si può limitare solo ad "All domains")
 - [x] Chiave API **Sending access** → Bitwarden
-- [ ] Record DMARC (`_dmarc`), inizialmente `p=none`
+- [x] Record DMARC (`_dmarc`), inizialmente `p=none` ✔ (12/12: TXT proprio, vedi Fase 7)
 - [x] `.env` VPS: `MAIL_HOST=smtp.resend.com`, `MAIL_USERNAME=resend`, `MAIL_PASSWORD=<chiave>` (porta 587, mittente invariato) → `up -d --force-recreate app` → `config('mail.mailers.smtp.host')` = `smtp.resend.com` ✔
 - [x] Click tracking di Resend spento (il link di reset va diretto al sito) ✔
 - [ ] Test Gmail "pulita" (account mai contattato prima): reset password dal sito di test → **in spam** ✗ (29/11). Da ripetere con link a `barber-style.com`
 - [ ] Email "New barber request" alla Gmail admin → in spam: storico negativo di quella casella + contenuto da phishing (vedi Fase 8). Sulla casella admin è legittimo segnare "Non spam" e aggiungere il mittente ai contatti
-- [ ] Test: email inviata a `barbershop@` arriva su Gmail (dopo Email Routing)
+- [x] Test: email inviata a `barbershop@` arriva su Gmail (dopo Email Routing) ✔ (12/12)
 - [x] Baseline mail-tester con SMTP Ionos (dal sito di test VPS, 29/11): **4,7/10**. Dettaglio: SPF/DKIM/DMARC ok; −5,0 da `URIBL_DBL_BOTNETCC` + `URIBL_DBL_PHISH` + `URIBL_RED` per il link a **abrdns.com** (dominio del test, non della produzione); −0,5 IP Ionos in **BACKSCATTERER**
 - [x] Stesso test dopo Resend (`.env` VPS: `MAIL_HOST=smtp.resend.com`, `MAIL_USERNAME=resend`, chiave API come password, porta 587): **10/10** ✔
 
@@ -175,9 +174,9 @@ docker start barbershop
 - [x] 5. Prova **dal solo PC** prima di cambiare il DNS: in `/etc/hosts` `84.8.253.164 barber-style.com www.barber-style.com` → browser: sito, login email, **Google**, **GitHub**, prenotazione, immagini → poi togliere la riga da `/etc/hosts` ✔ — trovato e risolto il **502 dopo il login** (buffer NPM, vedi Note 12/12). Ok anche: saloni e dettaglio, registrazione, prenotazione con notifica al barbiere, email (in arrivo, non spam), reset password, cancellazione account con appuntamenti
 - [x] 6. Cloudflare: A `@` e `www` → `84.8.253.164`; **eliminare i due AAAA** ✔
 - [x] 7. Verifica pubblica ✔: 1.1.1.1 e 8.8.8.8 → `84.8.253.164`, nessun AAAA; `/up` 200 su `barber-style.com` e `www`; HTTP→301; certificato LE (SAN `barber-style.com` + `www`, scade 28/02/2027)
-- [ ] 8. Eliminare l'account di prova creato per errore il 27/11 (sulla VPS)
+- [x] 8. Eliminare l'account di prova creato per errore il 27/11 (sulla VPS) ✔ non necessario: nel DB l'ultimo utente è del 24/11, l'account non esiste
 - [x] 9. Pulizia: cancellare dump/foto da PC, VPS, Ionos ✔
-- [ ] 10. Tra qualche giorno, se tutto va: togliere da NPM il proxy host di `barbershop.lorenzo99.abrdns.com` (il login lì non funziona più: cookie su `barber-style.com`)
+- [x] 10. Tra qualche giorno, se tutto va: togliere da NPM il proxy host di `barbershop.lorenzo99.abrdns.com` (il login lì non funziona più: cookie su `barber-style.com`) ✔ (12/12, tolti proxy host, certificato e record ClouDNS)
 
 **Rollback** (se qualcosa va storto durante o dopo lo switch): Cloudflare A `@`/`www` → `217.160.0.99` (+ AAAA Ionos), su Ionos `php artisan up`. TTL 5 minuti → effetto quasi immediato.
 
@@ -188,9 +187,10 @@ docker start barbershop
 - [x] Ionos: dominio sbloccato (WHOIS `ok`) e codice di autorizzazione ✔ (12/12)
 - [x] Cloudflare Registrar: trasferimento avviato e pagato ✔ (12/12, 11,17 USD/anno, rinnovo automatico; scadenza → 03/02/2028)
 - [x] Trasferimento completato ✔ (12/12, in ~10 minuti approvando l'uscita dal link nella mail Ionos): WHOIS → registrar `Cloudflare, Inc.`, scadenza 03/02/2028, rinnovo automatico attivo
-- [ ] Oracle: policy di backup settimanale del boot volume (4 copie)
-- [ ] Ionos: cancellare file dell'app e DB (dati personali) prima della disdetta
-- [ ] Solo dopo: disdetta del contratto Spazio web Ionos
+- [x] Oracle: policy di backup settimanale del boot volume (4 copie) ✔ (12/12: `vps-settimanale`, domenica 03:00 UTC, retention 28 giorni; + budget alert `allarme-costi` 1 €)
+- [x] Ionos: cancellati file dell'app e DB (dati personali) ✔ (12/12); deploy key "IONOS" rimossa dal repo GitHub
+- [x] Disdetta del contratto Spazio web Ionos ✔ (12/12; rifiutata l'offerta "12 mesi gratis", che si rinnova da sola)
+- [ ] Lunedì 14/12: in Oracle controllare che il primo backup del boot volume esista, quanto pesa e che il costo resti 0
 
 ## Fase 8 — Dopo la migrazione
 
@@ -220,7 +220,7 @@ Opzionale, da riconsiderare in futuro:
 **Prestazioni**
 - [ ] Valutare `AddLinkHeadersForPreloadedAssets` ([bootstrap/app.php](../bootstrap/app.php)): genera header `Link` molto lunghi (causa del 502 del 12/12). Opzioni: toglierlo o limitarne le voci; oggi il problema è coperto dai buffer di NPM
 
-- [ ] Backup: policy Oracle **settimanale** del boot volume, 4 copie (deciso 12/12; dump cifrato su Drive rimandato)
+- [x] Backup: policy Oracle **settimanale** del boot volume, 4 copie (deciso 12/12; dump cifrato su Drive rimandato) ✔ (12/12)
 - [ ] Aggiornare la sezione Deployment del README
 - [ ] (Oracle-VM-Docker) spostare i segreti in chiaro dei compose in file `.env` non versionati
 
@@ -241,5 +241,7 @@ Opzionale, da riconsiderare in futuro:
 - **12/12** — ⚠️ **502 Bad Gateway (openresty) dopo il login**, mentre Laravel registrava `200` con 0 byte. Causa: header della risposta oltre il buffer di NPM (4 KB) — header `Link` del middleware `AddLinkHeadersForPreloadedAssets` (un'entrata per ogni chunk Vite precaricato, tanti nella dashboard con i grafici) + cookie del login. Log: `docker exec nginxpm sh -c 'grep -h "too big header" /data/logs/proxy-host-*_error.log'`. Fix in NPM → proxy host → ⚙ (Custom Nginx Configuration): `proxy_buffer_size 32k; proxy_buffers 8 32k; proxy_busy_buffers_size 64k;`. Su Ionos non succedeva (Apache, nessun reverse proxy). Da rimettere se si ricrea il proxy host.
 - **12/12** — **Accesso al DB di produzione**: MySQL pubblicato solo su `127.0.0.1:3307` della VPS. Dal PC: `ssh -N vps-db` (alias in `~/.ssh/config` con `LocalForward 3307 127.0.0.1:3307`) → DBeaver su `127.0.0.1:3307`, tipo connessione *Production*, **senza** il tunnel SSH interno di DBeaver (fallisce con la chiave ed25519 cifrata, sia "Public Key" sia "Agent").
 - **12/12** — **Monitoraggio**: Uptime Kuma (`uptime.lorenzo99.abrdns.com`) controlla la **home** ogni 60 s, non `/up`: `/up` di Laravel non tocca il DB e resta 200 anche con MySQL giù. Notifiche su Gotify (`http://gotify`, interno) e Telegram (bot `lorenzo99_monitor_bot`). Kuma segnala anche scadenza certificato e dominio.
+- **12/12** — Sulla VPS tolti gli stack **n8n** e **Passbolt** (mai usati): container, volumi e immagini. Restano BarberShop, MySQL, Uptime Kuma, NPM, Portainer, Glances, Gotify, Watchtower.
+- **12/12** — ⚠️ **Comando distruttivo lanciato sulla macchina sbagliata**: un `rm -rf` di pulizia pensato per Ionos è stato eseguito sul PC locale (persi chiave SSH, `~/.local`, history). Recuperato: nuova chiave SSH (GitHub + VPS), `~/.local` dal backup restic del giorno. **Regola**: ogni comando distruttivo su una macchina remota va protetto da un controllo dell'host, es. `[ "$(whoami)" = utente_remoto ] && rm ... || echo "MACCHINA SBAGLIATA"`, oppure lanciato come `ssh host 'comando'`.
 - **12/12** — **Backup**: deciso snapshot settimanale del boot volume su Oracle (policy custom, max 4 copie per restare nei 5 gratuiti); niente dump su Drive per ora.
 - **27/11** — In MySQL il segnale di "pronto" è `mysqld: ready for connections ... port: 3306`; la riga con `port: 0` è il server temporaneo dell'init, quella con `33060` è l'X Plugin.
